@@ -20,6 +20,7 @@ from pathlib import Path
 
 # Permite ejecutar el script directamente (python scripts/init_db.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # scripts hermanos
 
 from app.auth.permisos import PERMISO_ADMIN, PERMISOS  # noqa: E402
 from app.auth.security import hash_password, validar_password  # noqa: E402
@@ -27,6 +28,7 @@ from app.config import SECRETOS_PLACEHOLDER, settings  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.logging_config import get_logger  # noqa: E402
 from app.models import Empresa, PuntoVenta, Rol, Usuario  # noqa: E402
+from migrar_seguridad import migrar as migrar_seguridad  # noqa: E402
 
 # Roles base sembrados al inicializar (idempotente). El rol "admin" es de sistema
 # (protegido) y tiene todos los permisos del catálogo.
@@ -164,6 +166,10 @@ def crear_empresa_demo() -> None:
 def main() -> None:
     settings.ensure_directories()
     crear_tablas()
+    # ALTER TABLE de columnas nuevas ANTES de cualquier consulta ORM: el modelo
+    # Usuario ya las incluye en sus SELECT y sobre una base existente fallaría
+    # con "Unknown column" (create_all no agrega columnas a tablas existentes).
+    migrar_seguridad()
     crear_roles_base()
     crear_admin()
     # La empresa emisora se registra con scripts/preparar_certificado.py

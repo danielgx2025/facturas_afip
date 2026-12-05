@@ -11,11 +11,10 @@ if [ "$(id -u)" = "0" ]; then
 fi
 
 # --- de acá para abajo ya corremos como 'app' ---
-echo "[entrypoint] init_db.py (idempotente: tablas + admin)..."
+# init_db.py: create_all -> migrar_seguridad (ALTER TABLE idempotentes) ->
+# roles -> admin. La migración va ANTES de cualquier consulta ORM.
+echo "[entrypoint] init_db.py (idempotente: tablas + migraciones + admin)..."
 python scripts/init_db.py
-
-echo "[entrypoint] migrar_seguridad.py (idempotente: columnas de seguridad)..."
-python scripts/migrar_seguridad.py
 
 echo "[entrypoint] Levantando uvicorn..."
 exec uvicorn app.main:app \

@@ -78,8 +78,10 @@ ya creada hay que ejecutar un `ALTER TABLE` one-off (script temporal con
 `SHOW COLUMNS`). Así se agregó `clientes.fecha_baja`.
 `scripts/migrar_seguridad.py` (columnas `usuarios.intentos_fallidos`,
 `bloqueado_hasta`, `version_sesion`) sigue ese patrón y es el único ALTER que
-corre solo: lo invoca `docker-entrypoint.sh` en cada arranque. Un ALTER nuevo
-que deba aplicarse en los deploys conviene agregarlo ahí mismo.
+corre solo: lo invoca `init_db.py::main` **entre `create_all` y la primera
+consulta ORM** (el modelo ya incluye las columnas en sus SELECT: consultar antes
+de migrar da `Unknown column` y aborta el arranque del contenedor). Un ALTER
+nuevo que deba aplicarse en los deploys va en ese mismo punto.
 
 ## Despliegue (Docker, producción)
 
@@ -106,9 +108,9 @@ una **MySQL externa** (no hay servicio de DB en el compose). Lo no obvio:
 - **Estado persistente = bind mounts** (no versionar): `certs/`, `pdfs/`, `logs/`
   y el host `./afip_cache` → contenedor `/app/.afip_cache`. El `APP_UID` (build
   arg, default 1000) debe coincidir con el dueño de esas carpetas en el host.
-- El **entrypoint corre `scripts/init_db.py` y `scripts/migrar_seguridad.py` en
-  cada arranque** (idempotentes). Fuera de `migrar_seguridad.py` **no hace ALTER
-  TABLE** (ver "Migraciones de esquema"). También fuerza `chmod 600` en
+- El **entrypoint corre `scripts/init_db.py` en cada arranque** (idempotente:
+  tablas → `migrar_seguridad` → roles → admin). Fuera de `migrar_seguridad.py`
+  **no hace ALTER TABLE** (ver "Migraciones de esquema"). También fuerza `chmod 600` en
   `certs/*.key|*.p12`.
 - `SECRET_KEY` es **obligatoria** (>= 32 caracteres, sin placeholders): sin ella
   la app no arranca (validador en `app/config.py`). `init_db.py` solo crea el

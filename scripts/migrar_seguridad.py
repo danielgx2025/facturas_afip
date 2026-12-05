@@ -6,8 +6,9 @@ Agrega a una base existente las columnas introducidas por el hardening OWASP:
 - ``version_sesion``: revocación de sesiones al cambiar la contraseña.
 
 Es **idempotente** (verifica ``SHOW COLUMNS`` antes de cada ``ALTER TABLE``) y la
-corre ``docker-entrypoint.sh`` en cada arranque. En bases nuevas no hace nada:
-``init_db.py`` ya crea la tabla con estas columnas.
+invoca ``init_db.py`` (que corre en cada arranque del contenedor) justo después
+de ``create_all`` y antes de cualquier consulta ORM. En bases nuevas no hace
+nada: ``create_all`` ya crea la tabla con estas columnas.
 
 Uso:
     python scripts/migrar_seguridad.py
@@ -48,8 +49,23 @@ def _columna_existe(conn, tabla: str, columna: str) -> bool:
     return res.first() is not None
 
 
+def _tabla_existe(conn, tabla: str) -> bool:
+    res = conn.execute(
+        text(
+            "SELECT 1 FROM information_schema.TABLES "
+            "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = :t"
+        ),
+        {"t": tabla},
+    )
+    return res.first() is not None
+
+
 def migrar() -> None:
     with engine.begin() as conn:
+        if not _tabla_existe(conn, "usuarios"):
+            # Base nueva: init_db.py la crea con create_all ya completa.
+            logger.info("Tabla usuarios inexistente; nada que migrar.")
+            return
         for columna, ddl in COLUMNAS_USUARIOS.items():
             if _columna_existe(conn, "usuarios", columna):
                 continue
