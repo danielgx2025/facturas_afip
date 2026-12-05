@@ -14,7 +14,10 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.logging_config import get_logger
 from app.models.usuario import Usuario
+
+_sec = get_logger("seguridad")
 
 
 class NotAuthenticatedError(Exception):
@@ -27,7 +30,13 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Usuario
     if not user_id:
         raise NotAuthenticatedError()
     user = db.get(Usuario, user_id)
-    if user is None or not user.activo:
+    # version_sesion: si cambió (contraseña nueva, blanqueo, desactivación),
+    # la cookie quedó revocada aunque su firma siga siendo válida.
+    if (
+        user is None
+        or not user.activo
+        or request.session.get("ver") != (user.version_sesion or 0)
+    ):
         request.session.clear()
         raise NotAuthenticatedError()
     return user
@@ -36,8 +45,16 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> Usuario
 def require_permission(permiso: str) -> Callable[..., Usuario]:
     """Crea una dependencia que exige que el rol del usuario tenga ``permiso``."""
 
-    def _checker(user: Usuario = Depends(get_current_user)) -> Usuario:
+    def _checker(
+        request: Request, user: Usuario = Depends(get_current_user)
+    ) -> Usuario:
         if not user.puede(permiso):
+            _sec.warning(
+                "acceso_denegado usuario_id=%s permiso=%s ruta=%s",
+                user.id,
+                permiso,
+                request.url.path,
+            )
             # 403: autenticado pero sin permisos.
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

@@ -21,9 +21,9 @@ from pathlib import Path
 # Permite ejecutar el script directamente (python scripts/init_db.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.auth.permisos import PERMISOS  # noqa: E402
-from app.auth.security import hash_password  # noqa: E402
-from app.config import settings  # noqa: E402
+from app.auth.permisos import PERMISO_ADMIN, PERMISOS  # noqa: E402
+from app.auth.security import hash_password, validar_password  # noqa: E402
+from app.config import SECRETOS_PLACEHOLDER, settings  # noqa: E402
 from app.database import Base, SessionLocal, engine  # noqa: E402
 from app.logging_config import get_logger  # noqa: E402
 from app.models import Empresa, PuntoVenta, Rol, Usuario  # noqa: E402
@@ -83,7 +83,13 @@ def crear_roles_base() -> None:
 
 
 def crear_admin() -> None:
-    """Crea el usuario administrador si todavía no existe."""
+    """Crea el usuario administrador inicial, solo si hace falta.
+
+    No hace nada si ya existe ese usuario o si ya hay algún usuario activo con
+    el permiso de administración (así, renombrar o borrar el admin inicial no
+    hace que reaparezca en el próximo arranque del contenedor). Se niega a
+    crearlo con una ``ADMIN_PASSWORD`` vacía, placeholder o corta.
+    """
     with SessionLocal() as db:
         existe = (
             db.query(Usuario)
@@ -93,6 +99,20 @@ def crear_admin() -> None:
         if existe:
             logger.info("El usuario admin '%s' ya existe.", settings.admin_username)
             return
+        if any(
+            u.puede(PERMISO_ADMIN)
+            for u in db.query(Usuario).filter(Usuario.activo.is_(True)).all()
+        ):
+            logger.info("Ya hay un administrador activo; no se crea el admin inicial.")
+            return
+        if settings.admin_password.strip() in SECRETOS_PLACEHOLDER:
+            raise SystemExit(
+                "ADMIN_PASSWORD no está configurada (o es un placeholder): "
+                "definila en .env para crear el administrador inicial."
+            )
+        error = validar_password(settings.admin_password)
+        if error:
+            raise SystemExit(f"ADMIN_PASSWORD inválida: {error}")
         rol_admin = db.query(Rol).filter(Rol.nombre == "admin").first()
         if rol_admin is None:
             logger.error("No existe el rol 'admin'; ejecutá crear_roles_base primero.")

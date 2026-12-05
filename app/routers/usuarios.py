@@ -14,13 +14,15 @@ from sqlalchemy.orm import Session
 
 from app.auth.dependencies import get_current_user
 from app.auth.permisos import PERMISO_ADMIN
-from app.auth.security import hash_password
+from app.auth.security import hash_password, validar_password
 from app.database import get_db
+from app.logging_config import get_logger
 from app.models.rol import Rol
 from app.models.usuario import Usuario
 from app.web import flash, render
 
 router = APIRouter(prefix="/usuarios", tags=["usuarios"])
+_sec = get_logger("seguridad")
 
 
 def _obtener_usuario(db: Session, usuario_id: int) -> Usuario:
@@ -84,6 +86,10 @@ def crear(
     if db.get(Rol, rol_id) is None:
         flash(request, "El rol seleccionado no existe.", "warning")
         return RedirectResponse(url="/usuarios/nuevo", status_code=303)
+    error = validar_password(password)
+    if error:
+        flash(request, error, "warning")
+        return RedirectResponse(url="/usuarios/nuevo", status_code=303)
 
     usuario = Usuario(
         username=username.strip(),
@@ -99,6 +105,13 @@ def crear(
         db.rollback()
         flash(request, "Ya existe un usuario con ese nombre o email.", "warning")
         return RedirectResponse(url="/usuarios/nuevo", status_code=303)
+    _sec.info(
+        "usuario_creado actor=%s usuario_id=%s rol_id=%s activo=%s",
+        user.id,
+        usuario.id,
+        rol_id,
+        activo,
+    )
     flash(request, f"Usuario '{usuario.username}' creado.", "success")
     return RedirectResponse(url="/usuarios", status_code=303)
 
@@ -150,16 +163,29 @@ def actualizar(
         )
         return RedirectResponse(url=f"/usuarios/{usuario_id}/editar", status_code=303)
 
+    rol_anterior, activo_anterior = usuario.rol_id, usuario.activo
     usuario.username = username.strip()
     usuario.email = email.strip()
     usuario.rol_id = rol_id
     usuario.activo = activo
+    if activo_anterior and not activo:
+        usuario.invalidar_sesiones()
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         flash(request, "Ya existe otro usuario con ese nombre o email.", "warning")
         return RedirectResponse(url=f"/usuarios/{usuario_id}/editar", status_code=303)
+    if rol_anterior != rol_id or activo_anterior != activo:
+        _sec.info(
+            "usuario_modificado actor=%s usuario_id=%s rol=%s->%s activo=%s->%s",
+            user.id,
+            usuario.id,
+            rol_anterior,
+            rol_id,
+            activo_anterior,
+            activo,
+        )
     flash(request, f"Usuario '{usuario.username}' actualizado.", "success")
     return RedirectResponse(url="/usuarios", status_code=303)
 
@@ -191,8 +217,19 @@ def reset_password(
     if not password or password != password2:
         flash(request, "Las contraseñas no coinciden.", "warning")
         return RedirectResponse(url=f"/usuarios/{usuario_id}/password", status_code=303)
+    error = validar_password(password)
+    if error:
+        flash(request, error, "warning")
+        return RedirectResponse(url=f"/usuarios/{usuario_id}/password", status_code=303)
     usuario.hashed_password = hash_password(password)
+    # Blanqueo: revoca sus sesiones y levanta un eventual bloqueo por intentos.
+    usuario.invalidar_sesiones()
+    usuario.intentos_fallidos = 0
+    usuario.bloqueado_hasta = None
     db.commit()
+    if usuario.id == user.id:
+        request.session["ver"] = usuario.version_sesion
+    _sec.info("password_blanqueada actor=%s usuario_id=%s", user.id, usuario.id)
     flash(request, f"Contraseña de '{usuario.username}' actualizada.", "success")
     return RedirectResponse(url="/usuarios", status_code=303)
 
@@ -218,7 +255,9 @@ def desactivar(
         )
         return RedirectResponse(url="/usuarios", status_code=303)
     usuario.activo = False
+    usuario.invalidar_sesiones()
     db.commit()
+    _sec.info("usuario_desactivado actor=%s usuario_id=%s", user.id, usuario.id)
     flash(request, f"Usuario '{usuario.username}' desactivado.", "warning")
     return RedirectResponse(url="/usuarios", status_code=303)
 
@@ -233,5 +272,6 @@ def reactivar(
     usuario = _obtener_usuario(db, usuario_id)
     usuario.activo = True
     db.commit()
+    _sec.info("usuario_reactivado actor=%s usuario_id=%s", user.id, usuario.id)
     flash(request, f"Usuario '{usuario.username}' reactivado.", "success")
     return RedirectResponse(url="/usuarios", status_code=303)

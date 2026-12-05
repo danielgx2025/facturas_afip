@@ -6,6 +6,7 @@
 <h3 class="mb-3">{{ "Editar cliente" if c else "Nuevo cliente" }}</h3>
 
 <form method="post" action="{{ '/clientes/' ~ c.id if c else '/clientes' }}" class="row g-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
   <div class="col-md-6">
     <label class="form-label">Empresa</label>
     {# En edición la empresa no se cambia: el cliente pertenece a su empresa. #}
@@ -82,9 +83,7 @@
     const feedback = document.getElementById("afip-feedback");
 
     function aviso(mensaje, tipo) {
-      feedback.innerHTML =
-        '<div class="alert alert-' + tipo + ' py-1 px-2 mb-0 small">' +
-        mensaje + "</div>";
+      feedback.replaceChildren(crearAviso(mensaje, tipo));
     }
 
     function setSelect(select, valor) {

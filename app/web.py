@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.templating import Jinja2Templates
 
+from app.auth.csrf import obtener_token
 from app.config import settings
 
 templates = Jinja2Templates(directory=str(Path(__file__).resolve().parent / "templates"))
@@ -37,6 +38,8 @@ def render(
         "user": user,
         "modo_afip": settings.afip_modo,
         "is_produccion": settings.is_produccion,
+        # Token CSRF: campo oculto en cada form POST y <meta> para los fetch.
+        "csrf_token": obtener_token(request),
     }
     if context:
         ctx.update(context)

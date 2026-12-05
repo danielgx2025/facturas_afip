@@ -15,6 +15,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
+from app.auth.csrf import verificar_csrf
 from app.auth.dependencies import NotAuthenticatedError, require_permission
 from app.config import settings
 from app.logging_config import setup_logging
@@ -34,7 +35,39 @@ from app.routers import (
 setup_logging()
 settings.ensure_directories()
 
-app = FastAPI(title="Sistema de Facturación Electrónica AFIP", version="1.0.0")
+# Sin /docs, /redoc ni /openapi.json: es una app web, no una API pública, y
+# esos endpoints exponen el mapa completo de rutas sin autenticación.
+# verificar_csrf corre en TODAS las rutas (solo actúa en POST/PUT/PATCH/DELETE).
+app = FastAPI(
+    title="Sistema de Facturación Electrónica AFIP",
+    version="1.0.0",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    dependencies=[Depends(verificar_csrf)],
+)
+
+# Headers de seguridad en todas las respuestas. HSTS se configura en el proxy
+# TLS (es quien sabe si la conexión es HTTPS). La CSP se limita a
+# frame-ancestors (anti-clickjacking) porque las plantillas usan <script>
+# inline; ampliarla requiere migrar ese JS a archivos estáticos o usar nonces.
+_HEADERS_SEGURIDAD = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": "frame-ancestors 'none'; base-uri 'self'; "
+    "form-action 'self'; object-src 'none'",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+}
+
+
+@app.middleware("http")
+async def headers_seguridad(request: Request, call_next):
+    respuesta = await call_next(request)
+    for nombre, valor in _HEADERS_SEGURIDAD.items():
+        respuesta.headers.setdefault(nombre, valor)
+    return respuesta
+
 
 # Sesiones firmadas por cookie (login web).
 app.add_middleware(

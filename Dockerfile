@@ -20,10 +20,12 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r requirements.txt
 
-# pyafipws: Python 3, SIN dependencias. RECOMENDADO fijar un commit para builds
-# reproducibles, p.ej. ...pyafipws.git@<commit-sha>
+# pyafipws: Python 3, SIN dependencias, FIJADO a un commit (integridad de la
+# cadena de suministro: corre con acceso a las claves privadas AFIP). Para
+# actualizar: revisar el diff upstream y cambiar el SHA a conciencia.
+ARG PYAFIPWS_REF=d595b072110accec9dae1ddb58165ab847b8520a
 RUN pip install --no-cache-dir --no-deps \
-    git+https://github.com/reingart/pyafipws.git
+    "git+https://github.com/reingart/pyafipws.git@${PYAFIPWS_REF}"
 
 # ---------- Stage 2: runtime ----------
 FROM python:${PYTHON_VERSION} AS runtime

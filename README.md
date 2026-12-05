@@ -84,7 +84,8 @@ Configurar el entorno:
 
 ```powershell
 Copy-Item .env.example .env
-# Editar .env: completar DB_PASSWORD, SECRET_KEY (generala con el comando de abajo)
+# Editar .env: completar DB_PASSWORD, SECRET_KEY (obligatoria, >= 32 caracteres:
+# generala con el comando de abajo) y ADMIN_PASSWORD (>= 12 caracteres)
 python -c "import secrets; print(secrets.token_urlsafe(48))"
 ```
 
@@ -172,6 +173,7 @@ Abrí <http://localhost:8000>, ingresá con el usuario admin del `.env`, y:
 
 ```powershell
 pytest -s tests/test_afip_homologacion.py
+pytest -q tests/test_seguridad.py   # tests de seguridad (sin MySQL ni AFIP)
 ```
 
 ---
@@ -181,7 +183,8 @@ pytest -s tests/test_afip_homologacion.py
 1. En `.env`, cambiar `AFIP_MODO=produccion`.
 2. Usar el **certificado de producción** y un **punto de venta habilitado**
    para facturación electrónica (tipo "Web Services").
-3. Generar una clave `SECRET_KEY` nueva y fuerte; servir por **HTTPS**.
+3. Generar una clave `SECRET_KEY` nueva y fuerte (nunca reutilizar la de una
+   plantilla ni una que haya estado en el repositorio); servir por **HTTPS**.
 
 Recién en producción los **CAE tienen validez fiscal**.
 

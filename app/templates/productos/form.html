@@ -6,6 +6,7 @@
 <h3 class="mb-3">{{ "Editar producto" if p else "Nuevo producto" }}</h3>
 
 <form method="post" action="{{ '/productos/' ~ p.id if p else '/productos' }}" class="row g-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
   <div class="col-md-3">
     <label class="form-label">Código</label>
     <input type="text" name="codigo" class="form-control" value="{{ p.codigo if p else '' }}" required />

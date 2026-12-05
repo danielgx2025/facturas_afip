@@ -30,3 +30,28 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         )
     except (ValueError, TypeError):
         return False
+
+
+# --- Política de contraseñas ---
+PASSWORD_MIN_LEN = 12
+
+
+def validar_password(password: str) -> str | None:
+    """Devuelve un mensaje de error si ``password`` no cumple la política, o
+    ``None`` si es aceptable. Mínimo de longitud (sin reglas de composición,
+    según la práctica habitual: longitud > complejidad)."""
+    if len(password or "") < PASSWORD_MIN_LEN:
+        return f"La contraseña debe tener al menos {PASSWORD_MIN_LEN} caracteres."
+    if len(password.encode("utf-8")) > _MAX_BCRYPT_BYTES:
+        return f"La contraseña no puede superar {_MAX_BCRYPT_BYTES} bytes."
+    return None
+
+
+# Hash señuelo: cuando el usuario no existe se verifica igual contra este hash,
+# para que el tiempo de respuesta no revele qué nombres de usuario existen.
+_HASH_SENUELO = hash_password("senuelo-para-igualar-tiempos-de-login")
+
+
+def verificar_senuelo(plain_password: str) -> None:
+    """Consume el mismo tiempo que una verificación real (resultado ignorado)."""
+    verify_password(plain_password, _HASH_SENUELO)

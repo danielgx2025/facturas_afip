@@ -13,6 +13,7 @@ Uso:
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -96,6 +97,8 @@ def extraer_pem(p12_path: Path, password: str | None) -> tuple[str, str, str]:
             serialization.NoEncryption(),
         )
     )
+    # La clave privada solo debe ser legible por el usuario de la app.
+    os.chmod(key_out, 0o600)
     logger.info("Certificado extraído: %s", cert_out)
     logger.info("Clave privada extraída: %s", key_out)
 

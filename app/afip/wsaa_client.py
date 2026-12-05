@@ -39,15 +39,19 @@ def _resolver_certificados(cert_rel: str, key_rel: str) -> tuple[Path, Path]:
     cert_path = settings.certs_path / cert_rel
     key_path = settings.certs_path / key_rel
 
+    # El mensaje de la excepción llega a la UI: solo el nombre relativo. La
+    # ruta absoluta del servidor queda únicamente en el log.
     if not cert_path.is_file():
+        logger.error("Certificado inexistente: %s", cert_path)
         raise AfipAuthError(
-            f"No se encontró el certificado '{cert_path}'. "
-            "Verificá que el archivo .crt exista en la carpeta certs/."
+            f"No se encontró el certificado '{cert_rel}' de la empresa. "
+            "Volvé a cargarlo desde la edición de la empresa."
         )
     if not key_path.is_file():
+        logger.error("Clave privada inexistente: %s", key_path)
         raise AfipAuthError(
-            f"No se encontró la clave privada '{key_path}'. "
-            "Verificá que el archivo .key exista en la carpeta certs/."
+            f"No se encontró la clave privada '{key_rel}' de la empresa. "
+            "Volvé a cargarla desde la edición de la empresa."
         )
     return cert_path, key_path
 

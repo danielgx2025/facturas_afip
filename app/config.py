@@ -13,7 +13,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Raíz del proyecto (carpeta que contiene "app/").
@@ -28,6 +28,20 @@ WSFE_URL_PROD = "https://servicios1.afip.gov.ar/wsfev1/service.asmx?WSDL"
 # Padrón — Constancia de Inscripción Alcance 5 (servicio ws_sr_constancia_inscripcion).
 PADRON_A5_URL_HOMO = "https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5?wsdl"
 PADRON_A5_URL_PROD = "https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5?wsdl"
+
+# Placeholders de las plantillas .env*: nunca aceptarlos como secreto real.
+SECRETOS_PLACEHOLDER = frozenset(
+    {
+        "",
+        "cambiar-en-produccion",
+        "CAMBIAR_POR_UNA_CLAVE_LARGA_Y_ALEATORIA",
+        "__generar_clave_larga_aleatoria__",
+        "__cambiar__",
+        "cambiar_esta_clave",
+        "admin",
+    }
+)
+SECRET_KEY_MIN_LEN = 32
 
 
 class Settings(BaseSettings):
@@ -45,13 +59,18 @@ class Settings(BaseSettings):
     db_user: str = "root"
     db_password: str = ""
     db_name: str = "facturas_afip"
+    # CA para conexión TLS a MySQL (recomendado si la base no está en el mismo
+    # host). Vacío = sin TLS.
+    db_ssl_ca: str = ""
 
     # --- Entorno AFIP ---
     afip_modo: str = Field(default="homologacion")  # "homologacion" | "produccion"
     afip_cache_dir: str = "./.afip_cache"
 
     # --- Seguridad web ---
-    secret_key: str = "cambiar-en-produccion"
+    # Sin default: la app no arranca sin una clave fuerte (firma la cookie de
+    # sesión; quien la conozca puede falsificar cualquier sesión).
+    secret_key: str
     session_max_age: int = 43200  # 12 horas
     session_cookie_secure: bool | None = Field(default=None)  # override opcional
 
@@ -61,9 +80,22 @@ class Settings(BaseSettings):
     log_dir: str = "./logs"
 
     # --- Admin inicial (para init_db.py) ---
+    # Sin contraseña por defecto: init_db.py se niega a crear el admin con una
+    # clave vacía, placeholder o corta (ver scripts/init_db.py).
     admin_username: str = "admin"
     admin_email: str = "admin@example.com"
-    admin_password: str = "admin"
+    admin_password: str = ""
+
+    @field_validator("secret_key")
+    @classmethod
+    def _secret_key_fuerte(cls, valor: str) -> str:
+        if valor.strip() in SECRETOS_PLACEHOLDER or len(valor) < SECRET_KEY_MIN_LEN:
+            raise ValueError(
+                "SECRET_KEY ausente o débil (mínimo "
+                f"{SECRET_KEY_MIN_LEN} caracteres). Generá una con: "
+                'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+            )
+        return valor
 
     # ------------------------------------------------------------------
     # Propiedades derivadas

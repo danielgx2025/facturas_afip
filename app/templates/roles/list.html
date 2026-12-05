@@ -43,8 +43,9 @@
           method="post"
           action="/roles/{{ r.id }}/eliminar"
           class="d-inline"
-          onsubmit="return confirm('¿Eliminar el rol {{ r.nombre }}?');"
+          data-confirm="¿Eliminar el rol {{ r.nombre }}?"
         >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="btn btn-sm btn-outline-danger">Eliminar</button>
         </form>
         {% endif %}

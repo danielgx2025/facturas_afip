@@ -7,7 +7,8 @@
 {% set dp = datos_previos if datos_previos is defined and datos_previos else none %}
 
 {% block content %}
-<link href="https://cdn.jsdelivr.net/npm/tom-select@2.6.2/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet" />
+<link href="https://cdn.jsdelivr.net/npm/tom-select@2.6.2/dist/css/tom-select.bootstrap5.min.css" rel="stylesheet"
+      integrity="sha384-qNqaCnsmyTrYVwmqv4/4PcwMK8ZFAQnYPpVjWor+6cX6rKsPhebzu8vO2J3s+VZg" crossorigin="anonymous" />
 <h3 class="mb-3">Emitir comprobante</h3>
 
 <div class="alert alert-{{ 'danger' if is_produccion else 'warning' }}">
@@ -16,6 +17,7 @@
 </div>
 
 <form method="post" action="/facturas">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
   <div class="row g-3">
     <div class="col-md-4">
       <label class="form-label">Empresa emisora</label>
@@ -254,7 +256,8 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="https://cdn.jsdelivr.net/npm/tom-select@2.6.2/dist/js/tom-select.complete.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tom-select@2.6.2/dist/js/tom-select.complete.min.js"
+        integrity="sha384-1mYKSrq1Nu5YJmWrIU9cvwWQlUyyukJJM9XMkAxY03nb/T69CK+Sn7rjFxVU3SSM" crossorigin="anonymous"></script>
 <script>
   const tbodyItems = document.querySelector("#items-table tbody");
 
@@ -316,13 +319,15 @@
 
   function actualizarPuntosVenta() {
     const puntos = puntosVentaPorEmpresa[selectEmpresa.value] || [];
-    selectPuntoVenta.innerHTML = puntos
-      .map((pv) => {
+    // new Option(texto, valor): el texto se asigna como texto plano (la
+    // descripción la carga un usuario; nunca interpolarla en HTML).
+    selectPuntoVenta.replaceChildren(
+      ...puntos.map((pv) => {
         const numero = String(pv.numero).padStart(4, "0");
         const etiqueta = pv.descripcion ? `${numero} — ${pv.descripcion}` : numero;
-        return `<option value="${pv.numero}">${etiqueta}</option>`;
+        return new Option(etiqueta, String(pv.numero));
       })
-      .join("");
+    );
   }
 
   selectEmpresa.addEventListener("change", actualizarPuntosVenta);
@@ -365,8 +370,7 @@
       const btnGuardar = document.getElementById("modal-btn-guardar");
 
       function aviso(el, mensaje, tipo) {
-        el.innerHTML =
-          '<div class="alert alert-' + tipo + ' py-1 px-2 mb-0 small">' + mensaje + "</div>";
+        el.replaceChildren(crearAviso(mensaje, tipo));
       }
 
       function setSelect(select, valor) {
@@ -386,8 +390,8 @@
         modalCondicionIva.value = "Consumidor Final";
         modalDomicilio.value = "";
         modalEmail.value = "";
-        afipFeedback.innerHTML = "";
-        guardarFeedback.innerHTML = "";
+        afipFeedback.replaceChildren();
+        guardarFeedback.replaceChildren();
       }
 
       // Precarga la empresa del modal con la elegida como emisora en la factura.
@@ -459,7 +463,7 @@
         try {
           const resp = await fetch("/clientes", {
             method: "POST",
-            headers: { Accept: "application/json" },
+            headers: { Accept: "application/json", "X-CSRF-Token": CSRF_TOKEN },
             body,
           });
           const data = await resp.json().catch(() => null);
@@ -497,8 +501,7 @@
       const btnGuardar = document.getElementById("modal-prod-btn-guardar");
 
       function aviso(mensaje, tipo) {
-        guardarFeedback.innerHTML =
-          '<div class="alert alert-' + tipo + ' py-1 px-2 mb-0 small">' + mensaje + "</div>";
+        guardarFeedback.replaceChildren(crearAviso(mensaje, tipo));
       }
 
       function limpiarModal() {
@@ -507,7 +510,7 @@
         modalPrecio.value = "";
         modalAlicuota.value = "21";
         modalUnidad.value = "unidad";
-        guardarFeedback.innerHTML = "";
+        guardarFeedback.replaceChildren();
       }
 
       btnGuardar.addEventListener("click", async function () {
@@ -528,7 +531,7 @@
         try {
           const resp = await fetch("/productos", {
             method: "POST",
-            headers: { Accept: "application/json" },
+            headers: { Accept: "application/json", "X-CSRF-Token": CSRF_TOKEN },
             body,
           });
           const data = await resp.json().catch(() => null);

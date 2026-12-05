@@ -15,8 +15,11 @@ integrando los web services WSAA (autenticación), WSFEv1 (CAE) y el Padrón A5
   (`PyAfipWs`) es **Python 2** y no corre en Python 3. La versión Python 3 está en
   GitHub y se instala aparte y sin dependencias (las que fija rompen en 3.13):
   ```
-  pip install --no-deps git+https://github.com/reingart/pyafipws.git
+  pip install --no-deps git+https://github.com/reingart/pyafipws.git@d595b072110accec9dae1ddb58165ab847b8520a
   ```
+  Fijado a un commit (corre con acceso a las claves privadas AFIP): para
+  actualizar, revisar el diff upstream y cambiar el SHA aquí, en
+  `requirements.txt` y en el `ARG PYAFIPWS_REF` del `Dockerfile`.
   Sus dependencias de runtime (`future`, `pysimplesoap==1.8.22`, `httplib2`,
   `certifi`, `setuptools<74`) ya están en `requirements.txt`.
 - **Shims para pyafipws en Python 3.12+** (patrón a repetir si se integra otro
@@ -34,7 +37,7 @@ integrando los web services WSAA (autenticación), WSFEv1 (CAE) y el Padrón A5
 ```powershell
 # Instalar (tras crear venv)
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m pip install --no-deps git+https://github.com/reingart/pyafipws.git
+.\.venv\Scripts\python.exe -m pip install --no-deps git+https://github.com/reingart/pyafipws.git@d595b072110accec9dae1ddb58165ab847b8520a
 
 # Base de datos: crear 'facturas_afip' en MySQL, luego tablas + usuario admin
 .\.venv\Scripts\python.exe scripts/init_db.py
@@ -50,6 +53,12 @@ integrando los web services WSAA (autenticación), WSFEv1 (CAE) y el Padrón A5
 
 # Prueba de humo contra homologación (autenticar + último autorizado)
 .\.venv\Scripts\python.exe -m pytest -s tests/test_afip_homologacion.py
+
+# Tests de seguridad (sin MySQL ni AFIP)
+.\.venv\Scripts\python.exe -m pytest -q tests/test_seguridad.py
+
+# Vulnerabilidades conocidas en dependencias (pip install pip-audit)
+.\.venv\Scripts\python.exe -m pip_audit -r requirements.txt
 
 # Lint / formato
 .\.venv\Scripts\python.exe -m ruff check .
@@ -67,6 +76,10 @@ NO agrega columnas a tablas existentes**. Para cambios de esquema sobre una base
 ya creada hay que ejecutar un `ALTER TABLE` one-off (script temporal con
 `app.database.engine` + `sqlalchemy.text`, idempotente verificando
 `SHOW COLUMNS`). Así se agregó `clientes.fecha_baja`.
+`scripts/migrar_seguridad.py` (columnas `usuarios.intentos_fallidos`,
+`bloqueado_hasta`, `version_sesion`) sigue ese patrón y es el único ALTER que
+corre solo: lo invoca `docker-entrypoint.sh` en cada arranque. Un ALTER nuevo
+que deba aplicarse en los deploys conviene agregarlo ahí mismo.
 
 ## Despliegue (Docker, producción)
 
@@ -79,7 +92,7 @@ una **MySQL externa** (no hay servicio de DB en el compose). Lo no obvio:
 - **Build multi-stage:** el *builder* instala `requirements.txt` + `pyafipws`
   desde GitHub (por eso necesita `git`); el *runtime* solo copia el venv y agrega
   `tzdata` (la lógica de fechas AFIP necesita `TZ=America/Argentina/Buenos_Aires`).
-  Para builds reproducibles, fijar un commit de pyafipws (`...pyafipws.git@<sha>`).
+  pyafipws está fijado a un commit (`ARG PYAFIPWS_REF`).
 - **TLS lo termina un proxy externo:** uvicorn corre con
   `--proxy-headers --forwarded-allow-ips "*"`. La cookie de sesión lleva `Secure`
   cuando `AFIP_MODO=produccion` (`settings.session_https_only`, ver
@@ -93,8 +106,14 @@ una **MySQL externa** (no hay servicio de DB en el compose). Lo no obvio:
 - **Estado persistente = bind mounts** (no versionar): `certs/`, `pdfs/`, `logs/`
   y el host `./afip_cache` → contenedor `/app/.afip_cache`. El `APP_UID` (build
   arg, default 1000) debe coincidir con el dueño de esas carpetas en el host.
-- El **entrypoint corre `scripts/init_db.py` en cada arranque** (idempotente: crea
-  tablas + admin) — pero **no hace ALTER TABLE** (ver "Migraciones de esquema").
+- El **entrypoint corre `scripts/init_db.py` y `scripts/migrar_seguridad.py` en
+  cada arranque** (idempotentes). Fuera de `migrar_seguridad.py` **no hace ALTER
+  TABLE** (ver "Migraciones de esquema"). También fuerza `chmod 600` en
+  `certs/*.key|*.p12`.
+- `SECRET_KEY` es **obligatoria** (>= 32 caracteres, sin placeholders): sin ella
+  la app no arranca (validador en `app/config.py`). `init_db.py` solo crea el
+  admin inicial si no hay ningún admin activo, y aborta si `ADMIN_PASSWORD` está
+  vacía, es un placeholder o tiene menos de 12 caracteres.
 - Healthcheck contra `GET /health` (`app/main.py`).
 
 ```powershell
@@ -253,6 +272,31 @@ entidades):
   `dashboard.index` y `cbte_asociado_id` en facturas.
 - El alta de clientes consulta el padrón vía `GET /clientes/consultar-afip`
   (JSON `{ok, ...}` / `{ok: false, error}`; validación→400, conexión/auth→502).
+
+### Seguridad (hardening OWASP Top 10, mantenerlo al tocar la web)
+- **CSRF:** `app/auth/csrf.py` + dependencia global en `app/main.py`. Todo
+  `<form method="post">` lleva
+  `<input type="hidden" name="csrf_token" value="{{ csrf_token }}" />` (lo
+  inyecta `render()`); los `fetch` que cambian estado mandan el header
+  `X-CSRF-Token: CSRF_TOKEN` (constante global de `base.html`). Sin token → 403.
+  El logout es `POST /logout`.
+- **XSS en JS:** nada de `innerHTML` con datos; usar `textContent`,
+  `new Option(...)` o `crearAviso(mensaje, tipo)` (`base.html`). Nunca
+  interpolar `{{ ... }}` dentro de atributos `on*=`: para confirmaciones usar
+  `<form data-confirm="texto">`. Datos hacia `<script>`: solo con `| tojson`.
+- **PDF (ReportLab):** `Paragraph` interpreta marcado (`<img src=...>` hace un
+  request saliente). Todo dato variable pasa por `_e()` de `pdf_service.py`.
+- **Login:** bloqueo de 15 min tras 5 fallos (persistido en `usuarios`),
+  contraseñas de 12+ caracteres (`validar_password`), sesión revocable vía
+  `Usuario.version_sesion` (`invalidar_sesiones()` al cambiar/blanquear la
+  contraseña o desactivar).
+- **Certificados:** el CUIT (11 dígitos ASCII) es el nombre de archivo; los PEM
+  se validan y se escriben recién después del `commit` (`routers/empresas.py`).
+- **Auditoría:** logger `seguridad` (logins, 403, CSRF, cambios de usuarios,
+  roles y certificados) en `logs/afip.log`; sin contraseñas ni tokens.
+- Headers de seguridad y `/docs` deshabilitado en `app/main.py`; HSTS va en el
+  proxy. Recursos de CDN con `integrity` (SRI): al cambiar de versión,
+  recalcular el hash.
 
 ## Convenciones
 

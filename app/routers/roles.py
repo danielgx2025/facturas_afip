@@ -15,11 +15,13 @@ from sqlalchemy.orm import Session
 from app.auth.dependencies import get_current_user
 from app.auth.permisos import PERMISO_ADMIN, PERMISOS, filtrar_permisos
 from app.database import get_db
+from app.logging_config import get_logger
 from app.models.rol import Rol
 from app.models.usuario import Usuario
 from app.web import flash, render
 
 router = APIRouter(prefix="/roles", tags=["roles"])
+_sec = get_logger("seguridad")
 
 
 def _obtener_rol(db: Session, rol_id: int) -> Rol:
@@ -71,6 +73,9 @@ def crear(
         db.rollback()
         flash(request, f"Ya existe un rol con el nombre '{nombre}'.", "warning")
         return RedirectResponse(url="/roles/nuevo", status_code=303)
+    _sec.info(
+        "rol_creado actor=%s rol_id=%s permisos=%s", user.id, rol.id, rol.permisos
+    )
     flash(request, f"Rol '{rol.nombre}' creado.", "success")
     return RedirectResponse(url="/roles", status_code=303)
 
@@ -108,6 +113,7 @@ def actualizar(
             seleccionados.append(PERMISO_ADMIN)
             seleccionados = filtrar_permisos(seleccionados)
 
+    permisos_anteriores = list(rol.permisos or [])
     rol.nombre = nombre.strip()
     rol.descripcion = descripcion.strip()
     rol.permisos = seleccionados
@@ -117,6 +123,14 @@ def actualizar(
         db.rollback()
         flash(request, f"Ya existe otro rol con el nombre '{nombre}'.", "warning")
         return RedirectResponse(url=f"/roles/{rol_id}/editar", status_code=303)
+    if permisos_anteriores != seleccionados:
+        _sec.info(
+            "rol_permisos_modificados actor=%s rol_id=%s %s->%s",
+            user.id,
+            rol.id,
+            permisos_anteriores,
+            seleccionados,
+        )
     flash(request, f"Rol '{rol.nombre}' actualizado.", "success")
     return RedirectResponse(url="/roles", status_code=303)
 
@@ -141,5 +155,6 @@ def eliminar(
         return RedirectResponse(url="/roles", status_code=303)
     db.delete(rol)
     db.commit()
+    _sec.info("rol_eliminado actor=%s rol_id=%s nombre=%r", user.id, rol_id, rol.nombre)
     flash(request, f"Rol '{rol.nombre}' eliminado.", "warning")
     return RedirectResponse(url="/roles", status_code=303)

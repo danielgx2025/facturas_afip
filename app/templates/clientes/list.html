@@ -41,12 +41,14 @@
           method="post"
           action="/clientes/{{ c.id }}/baja"
           class="d-inline"
-          onsubmit="return confirm('¿Dar de baja al cliente {{ c.razon_social }}?');"
+          data-confirm="¿Dar de baja al cliente {{ c.razon_social }}?"
         >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="btn btn-sm btn-outline-danger">Dar de baja</button>
         </form>
         {% else %}
         <form method="post" action="/clientes/{{ c.id }}/reactivar" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="btn btn-sm btn-outline-success">Reactivar</button>
         </form>
         {% endif %}

@@ -43,12 +43,14 @@
           method="post"
           action="/usuarios/{{ u.id }}/desactivar"
           class="d-inline"
-          onsubmit="return confirm('¿Desactivar al usuario {{ u.username }}?');"
+          data-confirm="¿Desactivar al usuario {{ u.username }}?"
         >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="btn btn-sm btn-outline-danger">Desactivar</button>
         </form>
         {% else %}
         <form method="post" action="/usuarios/{{ u.id }}/reactivar" class="d-inline">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}" />
           <button type="submit" class="btn btn-sm btn-outline-success">Reactivar</button>
         </form>
         {% endif %}

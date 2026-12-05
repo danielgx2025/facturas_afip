@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 from io import BytesIO
+from xml.sax.saxutils import escape as _xml_escape
 
 import qrcode
 from reportlab.lib import colors
@@ -28,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from app.afip.constants import LETRA_COMPROBANTE, TIPOS_COMPROBANTE
 from app.config import settings
+
 from app.logging_config import get_logger
 from app.models.cliente import Cliente
 from app.models.comprobante import Comprobante
@@ -36,6 +38,19 @@ from app.services.estado_cuenta import EstadoCuenta
 from app.services.reportes import calcular_totales
 
 logger = get_logger("pdf")
+
+
+def _e(valor: object) -> str:
+    """Escapa un dato variable para usarlo dentro de un ``Paragraph``.
+
+    ReportLab interpreta el texto de ``Paragraph`` como marcado: sin escapar,
+    un dato como ``<img src="http://...">`` dispara un request saliente (SSRF)
+    y un ``<`` suelto hace fallar la generación del PDF. Todo dato que venga
+    de la base o del request pasa por acá; el marcado propio (``<b>``,
+    ``<br/>``) se escribe literal alrededor.
+    """
+    return _xml_escape("" if valor is None else str(valor))
+
 
 QR_BASE_URL = "https://www.afip.gob.ar/fe/qr/?p="
 
@@ -110,17 +125,17 @@ def generar_pdf_comprobante(db: Session, comprobante: Comprobante) -> str:
         [
             [
                 Paragraph(
-                    f"<b>{empresa.razon_social}</b><br/>"
-                    f"CUIT: {empresa.cuit}<br/>"
-                    f"{empresa.domicilio}<br/>"
-                    f"{empresa.condicion_iva}",
+                    f"<b>{_e(empresa.razon_social)}</b><br/>"
+                    f"CUIT: {_e(empresa.cuit)}<br/>"
+                    f"{_e(empresa.domicilio)}<br/>"
+                    f"{_e(empresa.condicion_iva)}",
                     style_normal,
                 ),
-                Paragraph(f"<b>{letra}</b>", style_title),
+                Paragraph(f"<b>{_e(letra)}</b>", style_title),
                 Paragraph(
-                    f"<b>{tipo_nombre}</b><br/>"
+                    f"<b>{_e(tipo_nombre)}</b><br/>"
                     f"N°: {comprobante.punto_venta:04d}-{comprobante.numero:08d}<br/>"
-                    f"Fecha: {comprobante.fecha}",
+                    f"Fecha: {_e(comprobante.fecha)}",
                     style_normal,
                 ),
             ]
@@ -142,15 +157,15 @@ def generar_pdf_comprobante(db: Session, comprobante: Comprobante) -> str:
     # --- Datos del receptor ---
     elementos.append(
         Paragraph(
-            f"<b>Cliente:</b> {cliente.razon_social} &nbsp;&nbsp; "
-            f"<b>Doc:</b> {cliente.nro_doc} &nbsp;&nbsp; "
-            f"<b>Cond. IVA:</b> {cliente.condicion_iva}",
+            f"<b>Cliente:</b> {_e(cliente.razon_social)} &nbsp;&nbsp; "
+            f"<b>Doc:</b> {_e(cliente.nro_doc)} &nbsp;&nbsp; "
+            f"<b>Cond. IVA:</b> {_e(cliente.condicion_iva)}",
             style_normal,
         )
     )
     if cliente.domicilio:
         elementos.append(
-            Paragraph(f"<b>Domicilio:</b> {cliente.domicilio}", style_small)
+            Paragraph(f"<b>Domicilio:</b> {_e(cliente.domicilio)}", style_small)
         )
     elementos.append(Spacer(1, 4 * mm))
 
@@ -212,8 +227,8 @@ def generar_pdf_comprobante(db: Session, comprobante: Comprobante) -> str:
             [
                 qr_img,
                 Paragraph(
-                    f"<b>CAE N°:</b> {comprobante.cae}<br/>"
-                    f"<b>Vencimiento CAE:</b> {comprobante.cae_vencimiento}",
+                    f"<b>CAE N°:</b> {_e(comprobante.cae)}<br/>"
+                    f"<b>Vencimiento CAE:</b> {_e(comprobante.cae_vencimiento)}",
                     style_normal,
                 ),
             ]
@@ -270,16 +285,18 @@ def generar_pdf_reporte_facturas(
     elementos: list = []
 
     elementos.append(Paragraph("Reporte de facturas emitidas", style_title))
-    elementos.append(Paragraph(f"Período: {fecha_inicio} al {fecha_fin}", style_normal))
+    elementos.append(
+        Paragraph(f"Período: {_e(fecha_inicio)} al {_e(fecha_fin)}", style_normal)
+    )
     elementos.append(
         Paragraph(
-            f"Cliente: {cliente.razon_social if cliente else 'Todos los clientes'}",
+            f"Cliente: {_e(cliente.razon_social) if cliente else 'Todos los clientes'}",
             style_normal,
         )
     )
     elementos.append(
         Paragraph(
-            f"Empresa: {empresa.razon_social if empresa else 'Todas las empresas'}",
+            f"Empresa: {_e(empresa.razon_social) if empresa else 'Todas las empresas'}",
             style_normal,
         )
     )
@@ -307,13 +324,13 @@ def generar_pdf_reporte_facturas(
         fila = [
             c.fecha,
             Paragraph(
-                TIPOS_COMPROBANTE.get(c.tipo_cbte, str(c.tipo_cbte)), style_celda
+                _e(TIPOS_COMPROBANTE.get(c.tipo_cbte, str(c.tipo_cbte))), style_celda
             ),
             f"{c.punto_venta:04d}-{c.numero:08d}",
-            Paragraph(c.cliente.razon_social, style_celda),
+            Paragraph(_e(c.cliente.razon_social), style_celda),
         ]
         if mostrar_empresa:
-            fila.append(Paragraph(c.empresa.razon_social, style_celda))
+            fila.append(Paragraph(_e(c.empresa.razon_social), style_celda))
         fila += [
             f"${c.importe_neto}",
             f"${c.importe_iva}",
@@ -388,9 +405,10 @@ def generar_pdf_estado_cuenta(estado: EstadoCuenta) -> bytes:
     elementos: list = [
         Paragraph("Estado de cuenta", style_title),
         Paragraph(
-            f"Período: {estado.fecha_inicio} al {estado.fecha_fin}", style_normal
+            f"Período: {_e(estado.fecha_inicio)} al {_e(estado.fecha_fin)}",
+            style_normal,
         ),
-        Paragraph(f"Cliente: {estado.cliente.razon_social}", style_normal),
+        Paragraph(f"Cliente: {_e(estado.cliente.razon_social)}", style_normal),
         Spacer(1, 6 * mm),
     ]
 
@@ -475,14 +493,14 @@ def generar_pdf_listado_clientes(
     )
     elementos: list = [
         Paragraph("Listado de clientes", style_title),
-        Paragraph(f"Filtro: {ESTADO_LABEL.get(estado, estado)}", style_normal),
+        Paragraph(f"Filtro: {_e(ESTADO_LABEL.get(estado, estado))}", style_normal),
         Paragraph(
-            f"Empresa: {empresa.razon_social if empresa else 'Todas las empresas'}",
+            f"Empresa: {_e(empresa.razon_social) if empresa else 'Todas las empresas'}",
             style_normal,
         ),
     ]
     if texto:
-        elementos.append(Paragraph(f"Búsqueda: {texto}", style_normal))
+        elementos.append(Paragraph(f"Búsqueda: {_e(texto)}", style_normal))
     elementos.append(Spacer(1, 6 * mm))
 
     if not clientes:
@@ -510,12 +528,12 @@ def generar_pdf_listado_clientes(
         estado_texto = "Activo" if c.activo else f"Baja {c.fecha_baja:%d/%m/%Y}"
         filas.append(
             [
-                Paragraph(c.razon_social, style_celda),
+                Paragraph(_e(c.razon_social), style_celda),
                 str(c.tipo_doc),
                 c.nro_doc,
-                Paragraph(c.condicion_iva, style_celda),
-                Paragraph(c.empresa.razon_social, style_celda),
-                Paragraph(c.email, style_celda),
+                Paragraph(_e(c.condicion_iva), style_celda),
+                Paragraph(_e(c.empresa.razon_social), style_celda),
+                Paragraph(_e(c.email), style_celda),
                 estado_texto,
             ]
         )

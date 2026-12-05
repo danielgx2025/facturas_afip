@@ -7,25 +7,26 @@
 #   dependencias fijadas (Pillow<=9.5.0, cryptography==41, qrcode==6.1) rompen
 #   en Python 3.13. Por eso se instala APARTE y SIN dependencias:
 #
-#       pip install --no-deps git+https://github.com/reingart/pyafipws.git
+#       pip install --no-deps git+https://github.com/reingart/pyafipws.git@d595b072110accec9dae1ddb58165ab847b8520a
 #
 #   (sus dependencias de runtime ya están listadas abajo). Ver README, sección 3.
 
 # --- Web framework ---
-fastapi==0.115.6
+fastapi==0.165.2                 # trae starlette 1.x (parches de seguridad)
+starlette==1.10.0               # fijada explícitamente (la trae fastapi)
 uvicorn[standard]==0.34.0
-jinja2==3.1.5
-python-multipart==0.0.20          # parseo de formularios HTML / uploads
+jinja2==3.1.6
+python-multipart==0.0.34          # parseo de formularios HTML / uploads
 
 # --- Configuración tipada desde .env ---
 pydantic==2.10.4
 pydantic-settings==2.7.1
-python-dotenv==1.0.1
+python-dotenv==1.2.4
 
 # --- Base de datos (MySQL + ORM) ---
 SQLAlchemy==2.0.36
 PyMySQL==1.1.1                     # driver MySQL puro Python (no requiere compilar)
-cryptography==44.0.0              # PyMySQL (caching_sha2) y firma WSAA de pyafipws
+cryptography==51.0.1              # PyMySQL (caching_sha2) y firma WSAA de pyafipws
 
 # --- Autenticación web ---
 bcrypt==4.2.1                    # hashing de contraseñas (uso directo, sin passlib)
@@ -39,12 +40,16 @@ qrcode[pil]==8.0
 openpyxl==3.1.5
 
 # --- Dependencias de runtime de pyafipws (versión Python 3) ---
-future                            # provee 'past'/'builtins' usados por utils.py
+future==1.0.0                     # provee 'past'/'builtins' usados por utils.py
 pysimplesoap==1.8.22             # cliente SOAP (requiere distutils -> setuptools<74)
-httplib2                         # transporte HTTP del cliente SOAP
-certifi                          # certificados CA para HTTPS
-setuptools<74                    # restituye el shim de 'distutils' en Python 3.12+
+httplib2==0.32.1                 # transporte HTTP del cliente SOAP
+certifi==2026.11.20              # certificados CA para HTTPS
+setuptools<74                    # restituye el shim de distutils en Python 3.12+.
+# RIESGO ACEPTADO (revisar periódicamente): pip-audit reporta avisos en setuptools 73
+# (p. ej. PYSEC-2025-49, path traversal en PackageIndex, usado al descargar paquetes
+# en build, no por la app en runtime). No se puede subir a >=74 mientras pysimplesoap
+# necesite distutils. Correr: python -m pip_audit -r requirements.txt
 
 # --- Calidad de código (desarrollo) ---
-black==24.10.0
+black==26.10.1
 ruff==0.8.4
